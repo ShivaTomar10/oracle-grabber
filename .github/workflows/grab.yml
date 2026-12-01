@@ -22,30 +22,25 @@ jobs:
           chmod 600 ~/.oci/oci_api_key.pem
           cat <<EOF > ~/.oci/config
           [DEFAULT]
-          user=<YOUR_USER_OCID>
-          fingerprint=<YOUR_KEY_FINGERPRINT>
-          tenancy=<YOUR_TENANCY_OCID>
+          user=ocid1.user.oc1..aaaaaaaatb6gzbum5ep3aur5kmfipz5cyzgg56wlz6eakdqoa5457v5ftwfa
+          fingerprint=c1:22:2e:90:49:46:48:1d:f6:9d:5e:d3:9e:b5:9c:89
+          tenancy=ocid1.tenancy.oc1..aaaaaaaaiacf6xukuh53b25nedkaur7ffyl4ekskedzf4lxxesk5fdckwhoq
           region=ap-singapore-1
           key_file=~/.oci/oci_api_key.pem
           EOF
           chmod 600 ~/.oci/config
 
-      - name: Attempt Instance Launch
+      - name: Apply Oracle Resource Manager Stack
         run: |
-          OUTPUT=$(oci compute instance launch \
-            --availability-domain "<YOUR_AD_NAME>" \
-            --compartment-id "<YOUR_COMPARTMENT_OCID>" \
-            --shape "VM.Standard.A1.Flex" \
-            --shape-config '{"ocpus": 4, "memoryInGBs": 24}' \
-            --image-id "<YOUR_UBUNTU_ARM_IMAGE_OCID>" \
-            --subnet-id "<YOUR_SUBNET_OCID>" \
-            --assign-public-ip true \
-            --display-name "ampere-server" \
-            --ssh-authorized-keys-file <(echo "<YOUR_PUBLIC_SSH_KEY>") 2>&1) || true
+          JOB_JSON=$(oci resource-manager job create-apply-job \
+            --stack-id "ocid1.ormstack.oc1.ap-singapore-1.amaaaaaarrjj2nqan7ovo3u52ha7jx6xwmyj4mss2w4fo2n76qrld5ltbbma" \
+            --execution-plan-strategy AUTO_APPROVED \
+            --wait-for-state SUCCEEDED \
+            --wait-for-state FAILED 2>&1) || true
 
-          echo "$OUTPUT"
+          echo "$JOB_JSON"
 
-          if echo "$OUTPUT" | grep -q '"lifecycle-state"'; then
-            echo "CONGRATULATIONS! Instance created!"
+          if echo "$JOB_JSON" | grep -q '"lifecycle-state": "SUCCEEDED"'; then
+            echo "CONGRATULATIONS! Your Oracle server has been created!"
             exit 1
           fi
