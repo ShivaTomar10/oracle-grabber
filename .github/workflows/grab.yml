@@ -1,4 +1,3 @@
-# Trigger scheduler
 name: Oracle Ampere Instance Grabber
 
 on:
@@ -6,13 +5,22 @@ on:
     - cron: '*/5 * * * *'
   workflow_dispatch:
 
+concurrency:
+  group: oci-grabber
+  cancel-in-progress: false
+
 jobs:
   grab-instance:
     runs-on: ubuntu-latest
     steps:
+      - name: Set up Python & Cache OCI CLI
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
       - name: Install OCI CLI
-        run: |
-          pip install oci-cli
+        run: pip install oci-cli
 
       - name: Configure OCI Credentials
         env:
@@ -31,17 +39,40 @@ jobs:
           EOF
           chmod 600 ~/.oci/config
 
-      - name: Apply Oracle Resource Manager Stack
+      - name: Launch Ampere A1 Instance (Loop)
         run: |
-          JOB_JSON=$(oci resource-manager job create-apply-job \
-            --stack-id "ocid1.ormstack.oc1.ap-singapore-1.amaaaaaarrjj2nqan7ovo3u52ha7jx6xwmyj4mss2w4fo2n76qrld5ltbbma" \
-            --execution-plan-strategy AUTO_APPROVED \
-            --wait-for-state SUCCEEDED \
-            --wait-for-state FAILED 2>&1) || true
+          cat << 'EOF' > /tmp/ssh_keys.pub
+          ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDFh3pxgoOwu/IacUo3y1XBd/b+XfWapYKUiHQHw6MeHjd3qQv8hBD4Hn9nXxJz480NChi6DokIkVml1F6gbM4fKxziNUfHYDeIAq3sQEI3ySnfb/c6k/pHqblUeeaKwgyAMrwjl7m4mCwB+RGKc1hDQWyPBiyEAvzFunMJm+xxKNABMZVO+9f5vVI/qpsZV8t0+07IxDrI6DDnd/NFEmVjLJkTyNq1I1Bs5P3cH5/ActrMDDinaoDrxInly5SdtHTK0dnOCQR2UtfEQ0apExS+gkhgEUyt/qGYmgw+hSx2BgeegBXKGBzQtX2MtRBMjYfPS8pw4MNG2xVk6ekql7iP ssh-key-2026-11-29
+          ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC0QUjkUqWIqzQuANEDX2nQlHZeGt8/tzcHY4EjN+9m7M/5bL3+syc0r4JZP6/HXhNv8XqnmrOxkwpJXzY1Sxcoi8GnaqwBK2TFMa3e15j2A5r78z8i6FjVRXbUEOAZhZu7UjJpi/g+YGGu6FI/1AsK4UdljTEZZ4b2LMNvF1vuPjTxcSLqXJ9bJbhvVD0a7yvtVOwgLk1DGjVXAjZz/0YhbdKxEH4q3fmSaP1oBS0sZPBWYcl1/bAvpdw0ZvNygur4HDbFdOBmEhGk+7PHs4DSiOaE4Kviu8HovWde3h6zljRLCBaxY9f9+6aw5biD0ywFZzlDS7VNuq6DFqa5TvKc0xKEfO+52yisrzpqIfUXh75I0EwyTMDHaGlh3d7tSQ5cfEcpvIxixAzy7bYUMwGkw/rAOwxc/K1sRUkrEpmp7sH/O4LURkLA4USaGwDryidqGAYreozqE+xrNzaHTSsitTobZJtDxDVefOUgJVoqjXR5P6KFdaULMeUlrzsZ4Orf6puToo2aCzyN/wz8qURpytMdGHiKYXtjJxHPMrUMt2aXrG9c5TsJ+lUWaf7DTJb6Fbo1LVHivfDSsT8b0l8ODYBFZrDzkl7AtE087n25ak7CsZtQ/Q6LelzhEyNZuN3D2K0xVhWvKZ71lk5AgI56oj+stxWOwz7GzkoYetVG8w== shiva kumar tomar@DESKTOP-DTO4MAG
+          EOF
 
-          echo "$JOB_JSON"
+          END_TIME=$((SECONDS + 255))
+          while [ $SECONDS -lt $END_TIME ]; do
+            echo "[$(date -u +%H:%M:%S)] Attempting to launch 1 OCPU / 6 GB RAM in Singapore..."
+            
+            OUTPUT=$(oci compute instance launch \
+              --availability-domain "tGfK:AP-SINGAPORE-1-AD-1" \
+              --compartment-id "ocid1.tenancy.oc1..aaaaaaaaiacf6xukuh53b25nedkaur7ffyl4ekskedzf4lxxesk5fdckwhoq" \
+              --shape "VM.Standard.A1.Flex" \
+              --shape-config '{"ocpus": 1, "memoryInGBs": 6}' \
+              --display-name "Shivcalco_Oracle_server" \
+              --image-id "ocid1.image.oc1.ap-singapore-1.aaaaaaaai73xqrxlgd7wbw6mym7af4ctzqzarx7wpnsfnfax2erudfmgu7na" \
+              --subnet-id "ocid1.subnet.oc1.ap-singapore-1.aaaaaaaaawtrqvmm2o6lhfkkdtw7roq7hpgss5fa6klar432dzyt3uxen46q" \
+              --assign-public-ip true \
+              --boot-volume-size-in-gbs 100 \
+              --ssh-authorized-keys-file /tmp/ssh_keys.pub \
+              --no-retry 2>&1) || true
 
-          if echo "$JOB_JSON" | grep -q '"lifecycle-state": "SUCCEEDED"'; then
-            echo "CONGRATULATIONS! Your Oracle server has been created!"
-            exit 1
-          fi
+            if echo "$OUTPUT" | grep -q '"lifecycle-state"'; then
+              echo "SUCCESS! Server has been provisioned!"
+              echo "$OUTPUT"
+              exit 1
+            elif echo "$OUTPUT" | grep -q "Out of host capacity"; then
+              echo "Out of host capacity. Waiting 45 seconds..."
+            else
+              echo "Unexpected response:"
+              echo "$OUTPUT"
+            fi
+
+            sleep 45
+          done
