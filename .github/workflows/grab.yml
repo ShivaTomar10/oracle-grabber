@@ -13,12 +13,6 @@ jobs:
   grab-instance:
     runs-on: ubuntu-latest
     steps:
-      - name: Set up Python & Cache OCI CLI
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
       - name: Install OCI CLI
         run: pip install oci-cli
 
