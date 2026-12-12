@@ -62,11 +62,14 @@ jobs:
               echo "$OUTPUT"
               exit 1
             elif echo "$OUTPUT" | grep -q "Out of host capacity"; then
-              echo "Out of host capacity. Waiting 45 seconds..."
+              echo "Out of host capacity. Waiting 75 seconds..."
+              sleep 75
+            elif echo "$OUTPUT" | grep -q "TooManyRequests"; then
+              echo "Rate limited (429). Backing off for 120 seconds..."
+              sleep 120
             else
               echo "Unexpected response:"
               echo "$OUTPUT"
+              sleep 75
             fi
-
-            sleep 45
           done
